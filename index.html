@@ -1,0 +1,799 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SeoulMate 韓國旅遊與追星地圖排程平台</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Vue 3 -->
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <!-- Leaflet Map CSS & JS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <!-- Font Awesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap');
+    body {
+      font-family: 'Noto Sans TC', sans-serif;
+      background-color: #f8fafc;
+    }
+    #seoul-map {
+      height: 460px;
+      width: 100%;
+      border-radius: 0.75rem;
+      z-index: 10;
+    }
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 6px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background-color: #cbd5e1;
+      border-radius: 3px;
+    }
+  </style>
+</head>
+<body class="text-slate-800">
+  <div id="app" class="min-h-screen flex flex-col">
+    <!-- 頂部導覽列 -->
+    <header class="bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-500 text-white shadow-lg sticky top-0 z-30">
+      <div class="max-w-7xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <div class="bg-white/20 p-2.5 rounded-xl backdrop-blur-sm">
+            <i class="fa-solid fa-map-location-dot text-2xl"></i>
+          </div>
+          <div>
+            <h1 class="text-xl md:text-2xl font-bold tracking-wide">SeoulMate <span class="text-xs bg-white/25 px-2 py-0.5 rounded-full ml-1">K-Pop & Travel</span></h1>
+            <p class="text-xs text-indigo-100">韓國旅遊與追星地圖排程平台</p>
+          </div>
+        </div>
+
+        <!-- 摘要數據徽章 -->
+        <div class="flex items-center gap-3 md:gap-5 text-sm">
+          <div class="bg-white/15 px-3 py-1.5 rounded-lg backdrop-blur-sm">
+            <span class="text-indigo-100 text-xs block">已收藏景點</span>
+            <span class="font-bold text-base"><i class="fa-solid fa-heart text-pink-300 mr-1"></i>{{ favorites.length }} 個</span>
+          </div>
+          <div class="bg-white/15 px-3 py-1.5 rounded-lg backdrop-blur-sm">
+            <span class="text-indigo-100 text-xs block">行程總數</span>
+            <span class="font-bold text-base"><i class="fa-solid fa-calendar-check text-emerald-300 mr-1"></i>{{ totalItineraryCount }} 項</span>
+          </div>
+          <div class="bg-white/15 px-3 py-1.5 rounded-lg backdrop-blur-sm">
+            <span class="text-indigo-100 text-xs block">預估總花費</span>
+            <span class="font-bold text-base">NT$ {{ totalTWD.toLocaleString() }}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 功能分頁切換 -->
+      <div class="bg-white/10 backdrop-blur-md border-t border-white/15">
+        <div class="max-w-7xl mx-auto px-4 flex gap-2 overflow-x-auto">
+          <button
+            @click="switchTab('spots')"
+            :class="activeTab === 'spots' ? 'border-white text-white font-bold bg-white/15' : 'border-transparent text-indigo-100 hover:text-white'"
+            class="px-4 py-3 border-b-2 text-sm whitespace-nowrap transition flex items-center gap-2">
+            <i class="fa-solid fa-star"></i> 追星景點與互動地圖
+          </button>
+          <button
+            @click="switchTab('itinerary')"
+            :class="activeTab === 'itinerary' ? 'border-white text-white font-bold bg-white/15' : 'border-transparent text-indigo-100 hover:text-white'"
+            class="px-4 py-3 border-b-2 text-sm whitespace-nowrap transition flex items-center gap-2">
+            <i class="fa-solid fa-route"></i> 視覺化行程排程
+          </button>
+          <button
+            @click="switchTab('budget')"
+            :class="activeTab === 'budget' ? 'border-white text-white font-bold bg-white/15' : 'border-transparent text-indigo-100 hover:text-white'"
+            class="px-4 py-3 border-b-2 text-sm whitespace-nowrap transition flex items-center gap-2">
+            <i class="fa-solid fa-chart-pie"></i> 旅遊花費計算機
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 主內容區 -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 py-6">
+      
+      <!-- ================= TAB 1: 追星景點資料庫 + 互動地圖 ================= -->
+      <section v-show="activeTab === 'spots'" class="space-y-6">
+        <!-- 篩選與搜尋列 -->
+        <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 flex flex-col md:flex-row gap-4 justify-between items-center">
+          <div class="flex flex-wrap gap-2 w-full md:w-auto">
+            <button
+              v-for="cat in categories"
+              :key="cat"
+              @click="selectedCategory = cat"
+              :class="selectedCategory === cat ? 'bg-indigo-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'"
+              class="px-3.5 py-1.5 rounded-full text-sm font-medium transition">
+              {{ cat }}
+            </button>
+          </div>
+          <div class="relative w-full md:w-72">
+            <i class="fa-solid fa-magnifying-glass absolute left-3.5 top-3 text-slate-400 text-sm"></i>
+            <input
+              v-model="searchQuery"
+              type="text"
+              placeholder="搜尋景點、地鐵站、經紀公司..."
+              class="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+        </div>
+
+        <!-- 左側景點列表 + 右側互動地圖 -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <!-- 景點卡片列表 -->
+          <div class="lg:col-span-6 space-y-4 max-h-[600px] overflow-y-auto pr-1 custom-scrollbar">
+            <div v-if="filteredSpots.length === 0" class="bg-white p-8 rounded-2xl text-center text-slate-400 border border-slate-200">
+              找不到符合條件的景點，試試看其他關鍵字吧！
+            </div>
+
+            <div
+              v-for="spot in filteredSpots"
+              :key="spot.id"
+              class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 hover:border-indigo-300 transition flex flex-col justify-between gap-3">
+              <div>
+                <div class="flex justify-between items-start gap-2">
+                  <div>
+                    <span class="inline-block text-xs font-semibold px-2.5 py-0.5 rounded-full mb-1.5"
+                      :class="categoryBadgeClass(spot.category)">
+                      {{ spot.category }}
+                    </span>
+                    <h3 class="text-lg font-bold text-slate-800">{{ spot.name }}</h3>
+                    <p class="text-xs text-slate-500 mt-0.5">
+                      <i class="fa-solid fa-train-subway text-indigo-500 mr-1"></i>{{ spot.subway }}
+                    </p>
+                  </div>
+                  <button
+                    @click="toggleFavorite(spot.id)"
+                    class="p-2 rounded-full hover:bg-pink-50 transition"
+                    :title="isFavorite(spot.id) ? '取消收藏' : '加入收藏'">
+                    <i :class="isFavorite(spot.id) ? 'fa-solid fa-heart text-pink-500' : 'fa-regular fa-heart text-slate-400'" class="text-lg"></i>
+                  </button>
+                </div>
+                <p class="text-sm text-slate-600 mt-2 leading-relaxed">{{ spot.description }}</p>
+              </div>
+
+              <!-- 操作按鈕列 -->
+              <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                <button
+                  @click="focusOnMap(spot)"
+                  class="text-xs font-medium text-indigo-600 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 rounded-lg transition flex items-center gap-1.5">
+                  <i class="fa-solid fa-location-crosshairs"></i> 地圖定位
+                </button>
+
+                <div class="flex items-center gap-1.5">
+                  <select v-model="spotTargetDay[spot.id]" class="text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-slate-50">
+                    <option v-for="d in 5" :key="d" :value="d">Day {{ d }}</option>
+                  </select>
+                  <button
+                    @click="addSpotToItinerary(spot)"
+                    class="text-xs font-medium bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg transition flex items-center gap-1">
+                    <i class="fa-solid fa-plus"></i> 加入行程
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 右側 Leaflet 首爾地圖 -->
+          <div class="lg:col-span-6 bg-white p-4 rounded-2xl shadow-sm border border-slate-200 flex flex-col">
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="font-bold text-slate-800 flex items-center gap-2">
+                <i class="fa-solid fa-earth-asia text-indigo-600"></i> 首爾追星打卡地圖
+              </h2>
+              <button @click="resetMapView" class="text-xs text-slate-500 hover:text-indigo-600 underline">
+                重置首爾全覽視角
+              </button>
+            </div>
+            <div id="seoul-map" class="flex-1 min-h-[450px]"></div>
+            <p class="text-xs text-slate-400 mt-2">
+              <i class="fa-solid fa-circle-info mr-1"></i>點擊左側「地圖定位」或直接點擊地圖上的地標，即可查看景點詳情。
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= TAB 2: 視覺化行程排程 ================= -->
+      <section v-show="activeTab === 'itinerary'" class="space-y-6">
+        <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
+          <div class="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
+            <div>
+              <h2 class="text-lg font-bold text-slate-800">5 日首爾自由行排程表</h2>
+              <p class="text-xs text-slate-500">可切換天數調整景點順序、填寫備註或新增自訂交通/航班行程</p>
+            </div>
+            <!-- 天數切換按鈕 -->
+            <div class="flex gap-2">
+              <button
+                v-for="day in 5"
+                :key="day"
+                @click="selectedDay = day"
+                :class="selectedDay === day ? 'bg-indigo-600 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'"
+                class="px-4 py-2 rounded-xl text-sm font-bold transition">
+                Day {{ day }}
+                <span class="ml-1 text-xs opacity-80">({{ (itinerary[day] || []).length }})</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 新增自訂行程表單 -->
+          <div class="mt-4 bg-slate-50 p-3.5 rounded-xl border border-slate-200 flex flex-col sm:flex-row gap-3">
+            <input
+              v-model="customItem.time"
+              type="time"
+              class="px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm"
+            />
+            <input
+              v-model="customItem.title"
+              type="text"
+              placeholder="輸入自訂行程（例如：仁川機場領取 SIM 卡、弘大烤肉晚餐）"
+              class="flex-1 px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm"
+            />
+            <button
+              @click="addCustomItinerary"
+              class="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition whitespace-nowrap">
+              <i class="fa-solid fa-plus mr-1"></i> 新增至 Day {{ selectedDay }}
+            </button>
+          </div>
+
+          <!-- 當日行程時間軸列表 -->
+          <div class="mt-6 space-y-3">
+            <div v-if="currentDayList.length === 0" class="text-center py-12 text-slate-400 bg-slate-50 rounded-xl border border-dashed border-slate-300">
+              <i class="fa-regular fa-calendar-plus text-3xl mb-2 block"></i>
+              Day {{ selectedDay }} 目前還沒有安排行程，快去「追星景點庫」加入或新增自訂項目吧！
+            </div>
+
+            <div
+              v-for="(item, index) in currentDayList"
+              :key="item.uid"
+              class="bg-white border border-slate-200 p-4 rounded-xl shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:border-indigo-300 transition">
+              <div class="flex items-start gap-3.5">
+                <div class="bg-indigo-100 text-indigo-700 font-bold text-xs px-2.5 py-1.5 rounded-lg mt-0.5">
+                  #{{ index + 1 }}
+                </div>
+                <div>
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <input
+                      v-model="item.time"
+                      type="time"
+                      class="text-xs font-semibold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-100"
+                    />
+                    <h4 class="font-bold text-slate-800">{{ item.title }}</h4>
+                    <span v-if="item.category" class="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">
+                      {{ item.category }}
+                    </span>
+                  </div>
+                  <input
+                    v-model="item.note"
+                    type="text"
+                    placeholder="點擊輸入筆記（例如：必買周邊、預約代號、交通方式...）"
+                    class="mt-1.5 text-xs text-slate-500 bg-transparent border-b border-transparent hover:border-slate-300 focus:border-indigo-500 focus:outline-none w-full sm:w-96 py-0.5"
+                  />
+                </div>
+              </div>
+
+              <!-- 排序與刪除控制 -->
+              <div class="flex items-center gap-1.5 self-end sm:self-center">
+                <button
+                  v-if="item.spotId"
+                  @click="jumpToSpotMap(item.spotId)"
+                  class="px-2.5 py-1.5 text-xs bg-indigo-50 text-indigo-600 hover:bg-indigo-100 rounded-lg"
+                  title="在地圖上查看">
+                  <i class="fa-solid fa-map-pin"></i>
+                </button>
+                <button
+                  @click="moveItem(index, -1)"
+                  :disabled="index === 0"
+                  class="px-2.5 py-1.5 text-xs bg-slate-100 hover:bg-slate-200 disabled:opacity-30 rounded-lg"
+                  title="往上移">
+                  <i class="fa-solid fa-arrow-up"></i>
+                </button>
+                <button
+                  @click="moveItem(index, 1)"
+                  :disabled="index === currentDayList.length - 1"
+                  class="px-2.5 py-1.5 text-xs bg-slate-100 hover:bg-slate-200 disabled:opacity-30 rounded-lg"
+                  title="往下移">
+                  <i class="fa-solid fa-arrow-down"></i>
+                </button>
+                <button
+                  @click="removeItineraryItem(index)"
+                  class="px-2.5 py-1.5 text-xs bg-rose-50 text-rose-600 hover:bg-rose-100 rounded-lg"
+                  title="刪除行程">
+                  <i class="fa-solid fa-trash"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= TAB 3: 旅遊花費計算機 & Chart.js ================= -->
+      <section v-show="activeTab === 'budget'" class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- 左側：記帳表單與明細 -->
+        <div class="lg:col-span-7 bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <h2 class="text-lg font-bold text-slate-800">旅遊與追星開銷紀錄</h2>
+            <div class="flex items-center gap-2 text-xs bg-amber-50 text-amber-800 px-3 py-1.5 rounded-lg border border-amber-200">
+              <span>匯率設定：1 KRW =</span>
+              <input v-model.number="exchangeRate" type="number" step="0.001" class="w-16 bg-white border border-amber-300 rounded px-1.5 py-0.5 font-bold text-center" />
+              <span>TWD</span>
+            </div>
+          </div>
+
+          <!-- 新增花費表單 -->
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+            <input
+              v-model="newExpense.title"
+              type="text"
+              placeholder="項目名稱（如：專輯、機票）"
+              class="sm:col-span-4 px-3 py-2 bg-white border border-slate-200 rounded-lg text-sm"
+            />
+            <select v-model="newExpense.category" class="sm:col-span-3 px-2.5 py-2 bg-white border border-slate-200 rounded-lg text-sm">
+              <option value="機票住宿">機票住宿</option>
+              <option value="追星周邊">追星周邊</option>
+              <option value="美食咖啡">美食咖啡</option>
+              <option value="購物美妝">購物美妝</option>
+              <option value="交通票券">交通票券</option>
+            </select>
+            <input
+              v-model.number="newExpense.amount"
+              type="number"
+              placeholder="金額"
+              class="sm:col-span-2 px-2.5 py-2 bg-white border border-slate-200 rounded-lg text-sm"
+            />
+            <select v-model="newExpense.currency" class="sm:col-span-1 px-1.5 py-2 bg-white border border-slate-200 rounded-lg text-xs font-bold">
+              <option value="KRW">KRW</option>
+              <option value="TWD">TWD</option>
+            </select>
+            <button
+              @click="addExpense"
+              class="sm:col-span-2 bg-indigo-600 hover:bg-indigo-700 text-white py-2 rounded-lg text-sm font-medium transition">
+              新增
+            </button>
+          </div>
+
+          <!-- 花費明細列表 -->
+          <div class="space-y-2.5 max-h-[380px] overflow-y-auto pr-1 custom-scrollbar">
+            <div
+              v-for="(exp, idx) in expenses"
+              :key="exp.id"
+              class="flex items-center justify-between p-3 rounded-xl border border-slate-100 hover:bg-slate-50 transition">
+              <div class="flex items-center gap-3">
+                <span class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700">
+                  {{ exp.category }}
+                </span>
+                <div>
+                  <p class="font-bold text-sm text-slate-800">{{ exp.title }}</p>
+                  <p class="text-xs text-slate-400">
+                    原始金額：{{ exp.amount.toLocaleString() }} {{ exp.currency }}
+                  </p>
+                </div>
+              </div>
+              <div class="flex items-center gap-3">
+                <span class="font-bold text-slate-800 text-sm">
+                  NT$ {{ toTWD(exp).toLocaleString() }}
+                </span>
+                <button @click="removeExpense(idx)" class="text-slate-400 hover:text-rose-500 text-xs">
+                  <i class="fa-solid fa-xmark"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右側：Chart.js 花費比例圓餅圖 -->
+        <div class="lg:col-span-5 bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex flex-col justify-between">
+          <div>
+            <h2 class="text-lg font-bold text-slate-800 mb-1">花費類別比例分析</h2>
+            <p class="text-xs text-slate-500 mb-4">即時換算為新台幣 (TWD) 統計各類別佔比</p>
+          </div>
+          <div class="relative w-full max-w-[320px] mx-auto my-auto">
+            <canvas id="budget-chart"></canvas>
+          </div>
+          <div class="mt-4 pt-3 border-t border-slate-100 flex justify-between items-center">
+            <span class="text-sm text-slate-500">總計預估開銷</span>
+            <span class="text-xl font-bold text-indigo-600">NT$ {{ totalTWD.toLocaleString() }}</span>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 頁尾與重置按鈕 -->
+    <footer class="bg-white border-t border-slate-200 py-4 mt-8">
+      <div class="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-400">
+        <p>SeoulMate 韓國旅遊與追星地圖排程平台 | Web 基本原理與技術 Term Project</p>
+        <button @click="resetAllDemoData" class="text-slate-400 hover:text-rose-500 underline">
+          恢復預設範例資料
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    const { createApp, ref, computed, watch, onMounted, nextTick } = Vue;
+
+    // 內建首爾追星與旅遊真實座標資料庫
+    const DEFAULT_SPOTS = [
+      {
+        id: 1,
+        name: 'KWANGYA SEOUL (聖水洞 SM 旗艦店)',
+        category: '追星必去',
+        subway: '水仁·盆唐線 首爾林站 5 號出口',
+        lat: 37.5446,
+        lng: 127.0446,
+        description: 'SM 娛樂旗下藝人周邊旗艦店，設有沉浸式 LED 打卡牆與限量專輯、應援棒專區。'
+      },
+      {
+        id: 2,
+        name: '聖水洞潮流街區 & EPT 旗艦店',
+        category: '潮流購物',
+        subway: '地鐵 2 號線 聖水站 3 號出口',
+        lat: 37.5441,
+        lng: 127.0558,
+        description: '首爾最熱門的文創與潮牌聚落，聚集 EPT 鞋店、設計師選物店與工業風咖啡廳。'
+      },
+      {
+        id: 3,
+        name: 'HYBE 娛樂大樓 & 龍山周邊咖啡廳',
+        category: '追星必去',
+        subway: '地鐵 4 號線 新龍山站 2 號出口',
+        lat: 37.5245,
+        lng: 126.9647,
+        description: 'HYBE 總部所在地，周邊街道常有粉絲投放的生日應援燈箱與主題應援咖啡廳。'
+      },
+      {
+        id: 4,
+        name: '弘大商圈 & 街頭表演區',
+        category: '潮流購物',
+        subway: '地鐵 2 號線 弘大入口站 9 號出口',
+        lat: 37.5563,
+        lng: 126.9236,
+        description: '年輕人與夜生活聖地，晚上可欣賞 K-Pop 舞蹈翻跳街頭表演，服飾美妝店林立。'
+      },
+      {
+        id: 5,
+        name: '樂天世界 & 蠶室樂天世界塔',
+        category: '經典景點',
+        subway: '地鐵 2 / 8 號線 蠶室站 4 號出口',
+        lat: 37.5111,
+        lng: 127.0982,
+        description: '韓劇與偶像團綜熱門拍攝地，可租借韓式校服在旋轉木馬前拍出經典紀念照。'
+      },
+      {
+        id: 6,
+        name: 'COEX K-POP Square & 星空圖書館',
+        category: '追星必去',
+        subway: '地鐵 2 號線 三成站 6 號出口',
+        lat: 37.5125,
+        lng: 127.0588,
+        description: '擁有韓國最大戶外 3D 曲面螢幕，經常播放偶像回歸廣告，館內星空圖書館極具震撼感。'
+      },
+      {
+        id: 7,
+        name: '明洞商圈 & 地下街專輯巡禮',
+        category: '追星必去',
+        subway: '地鐵 4 號線 明洞站 6 號出口',
+        lat: 37.5636,
+        lng: 126.9822,
+        description: '觀光客必訪換錢與美妝聖地，地下街擁有多家老牌唱片行可挖寶絕版小卡與海報。'
+      },
+      {
+        id: 8,
+        name: '漢南洞設計師品牌 & 景觀咖啡廳',
+        category: '美食咖啡',
+        subway: '地鐵 6 號線 漢江鎮站 3 號出口',
+        lat: 37.5347,
+        lng: 127.0026,
+        description: '眾多韓星私服愛牌旗艦店聚集地，沿著山坡散步可探索高質感早午餐與手沖咖啡。'
+      }
+    ];
+
+    const DEFAULT_ITINERARY = {
+      1: [
+        { uid: 'd1-1', time: '14:00', title: '仁川機場抵達 & 搭乘 AREX 快線', category: '交通', note: '先在機場領取 T-money 卡與 eSIM' },
+        { uid: 'd1-2', time: '18:30', title: '弘大商圈 & 街頭表演區', category: '潮流購物', spotId: 4, note: '晚餐吃弘大烤肉、逛街看舞團表演' }
+      ],
+      2: [
+        { uid: 'd2-1', time: '11:00', title: 'KWANGYA SEOUL (聖水洞 SM 旗艦店)', category: '追星必去', spotId: 1, note: '購買官方手燈與最新專輯' },
+        { uid: 'd2-2', time: '14:30', title: '聖水洞潮流街區 & EPT 旗艦店', category: '潮流購物', spotId: 2, note: '試穿板鞋、下午茶拍照' }
+      ],
+      3: [],
+      4: [],
+      5: []
+    };
+
+    const DEFAULT_EXPENSES = [
+      { id: 1, title: '桃園-仁川來回機票', category: '機票住宿', amount: 9800, currency: 'TWD' },
+      { id: 2, title: 'KWANGYA 專輯與應援周邊', category: '追星周邊', amount: 85000, currency: 'KRW' },
+      { id: 3, title: '聖水洞咖啡廳下午茶', category: '美食咖啡', amount: 24000, currency: 'KRW' },
+      { id: 4, title: 'EPT 休閒板鞋', category: '購物美妝', amount: 139000, currency: 'KRW' },
+      { id: 5, title: '機場快線 + T-money 儲值', category: '交通票券', amount: 30000, currency: 'KRW' }
+    ];
+
+    createApp({
+      setup() {
+        const activeTab = ref('spots');
+        const selectedCategory = ref('全部');
+        const searchQuery = ref('');
+        const categories = ['全部', '追星必去', '潮流購物', '美食咖啡', '經典景點'];
+
+        const spots = ref(DEFAULT_SPOTS);
+        const favorites = ref(JSON.parse(localStorage.getItem('sm_favorites') || '[1, 2, 4]'));
+        const itinerary = ref(JSON.parse(localStorage.getItem('sm_itinerary') || JSON.stringify(DEFAULT_ITINERARY)));
+        const expenses = ref(JSON.parse(localStorage.getItem('sm_expenses') || JSON.stringify(DEFAULT_EXPENSES)));
+        const exchangeRate = ref(Number(localStorage.getItem('sm_rate') || 0.024));
+
+        // 每個景點卡片選擇要加入的天數
+        const spotTargetDay = ref({});
+        spots.value.forEach(s => { spotTargetDay.value[s.id] = 1; });
+
+        // 行程分頁狀態
+        const selectedDay = ref(1);
+        const customItem = ref({ time: '10:00', title: '' });
+
+        // 記帳表單狀態
+        const newExpense = ref({ title: '', category: '追星周邊', amount: null, currency: 'KRW' });
+
+        // 地圖與圖表實例
+        let map = null;
+        const markersMap = {};
+        let chartInstance = null;
+
+        // 過濾景點
+        const filteredSpots = computed(() => {
+          return spots.value.filter(spot => {
+            const matchCat = selectedCategory.value === '全部' || spot.category === selectedCategory.value;
+            const q = searchQuery.value.trim().toLowerCase();
+            const matchQuery = !q ||
+              spot.name.toLowerCase().includes(q) ||
+              spot.subway.toLowerCase().includes(q) ||
+              spot.description.toLowerCase().includes(q);
+            return matchCat && matchQuery;
+          });
+        });
+
+        const currentDayList = computed(() => itinerary.value[selectedDay.value] || []);
+
+        const totalItineraryCount = computed(() => {
+          return Object.values(itinerary.value).reduce((sum, list) => sum + list.length, 0);
+        });
+
+        const toTWD = (exp) => {
+          if (exp.currency === 'TWD') return Math.round(exp.amount);
+          return Math.round(exp.amount * exchangeRate.value);
+        };
+
+        const totalTWD = computed(() => {
+          return expenses.value.reduce((sum, exp) => sum + toTWD(exp), 0);
+        });
+
+        // 標籤樣式
+        const categoryBadgeClass = (cat) => {
+          const map = {
+            '追星必去': 'bg-pink-100 text-pink-700',
+            '潮流購物': 'bg-indigo-100 text-indigo-700',
+            '美食咖啡': 'bg-amber-100 text-amber-700',
+            '經典景點': 'bg-emerald-100 text-emerald-700'
+          };
+          return map[cat] || 'bg-slate-100 text-slate-700';
+        };
+
+        // 收藏切換
+        const isFavorite = (id) => favorites.value.includes(id);
+        const toggleFavorite = (id) => {
+          if (isFavorite(id)) {
+            favorites.value = favorites.value.filter(item => item !== id);
+          } else {
+            favorites.value.push(id);
+          }
+        };
+
+        // 加入行程
+        const addSpotToItinerary = (spot) => {
+          const day = spotTargetDay.value[spot.id] || 1;
+          if (!itinerary.value[day]) itinerary.value[day] = [];
+          itinerary.value[day].push({
+            uid: 'item-' + Date.now() + Math.random(),
+            time: '13:00',
+            title: spot.name,
+            category: spot.category,
+            spotId: spot.id,
+            note: spot.subway
+          });
+          alert(`已將「${spot.name}」加入 Day ${day} 行程！`);
+        };
+
+        const addCustomItinerary = () => {
+          if (!customItem.value.title.trim()) return;
+          if (!itinerary.value[selectedDay.value]) itinerary.value[selectedDay.value] = [];
+          itinerary.value[selectedDay.value].push({
+            uid: 'custom-' + Date.now(),
+            time: customItem.value.time || '12:00',
+            title: customItem.value.title.trim(),
+            category: '自訂行程',
+            note: ''
+          });
+          customItem.value.title = '';
+        };
+
+        const moveItem = (index, direction) => {
+          const list = itinerary.value[selectedDay.value];
+          const targetIdx = index + direction;
+          if (targetIdx < 0 || targetIdx >= list.length) return;
+          const temp = list[index];
+          list[index] = list[targetIdx];
+          list[targetIdx] = temp;
+        };
+
+        const removeItineraryItem = (index) => {
+          itinerary.value[selectedDay.value].splice(index, 1);
+        };
+
+        // 花費操作
+        const addExpense = () => {
+          if (!newExpense.value.title.trim() || !newExpense.value.amount || newExpense.value.amount <= 0) return;
+          expenses.value.unshift({
+            id: Date.now(),
+            title: newExpense.value.title.trim(),
+            category: newExpense.value.category,
+            amount: newExpense.value.amount,
+            currency: newExpense.value.currency
+          });
+          newExpense.value.title = '';
+          newExpense.value.amount = null;
+        };
+
+        const removeExpense = (idx) => {
+          expenses.value.splice(idx, 1);
+        };
+
+        // 初始化 Leaflet 地圖
+        const initMap = () => {
+          map = L.map('seoul-map').setView([37.545, 127.015], 12);
+          L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; OpenStreetMap &copy; CARTO'
+          }).addTo(map);
+
+          spots.value.forEach(spot => {
+            const marker = L.marker([spot.lat, spot.lng]).addTo(map);
+            marker.bindPopup(`
+              <div style="min-width:180px">
+                <strong style="color:#4f46e5;font-size:14px">${spot.name}</strong>
+                <p style="margin:4px 0;font-size:12px;color:#475569">${spot.subway}</p>
+                <p style="margin:0;font-size:12px;color:#64748b">${spot.description}</p>
+              </div>
+            `);
+            markersMap[spot.id] = marker;
+          });
+        };
+
+        const focusOnMap = (spot) => {
+          if (!map) return;
+          map.flyTo([spot.lat, spot.lng], 15, { duration: 1.2 });
+          if (markersMap[spot.id]) {
+            markersMap[spot.id].openPopup();
+          }
+        };
+
+        const jumpToSpotMap = (spotId) => {
+          const spot = spots.value.find(s => s.id === spotId);
+          if (!spot) return;
+          activeTab.value = 'spots';
+          nextTick(() => {
+            if (map) map.invalidateSize();
+            focusOnMap(spot);
+          });
+        };
+
+        const resetMapView = () => {
+          if (map) map.flyTo([37.545, 127.015], 12);
+        };
+
+        // 繪製 Chart.js 圓餅圖
+        const renderChart = () => {
+          const ctx = document.getElementById('budget-chart');
+          if (!ctx) return;
+          if (chartInstance) {
+            chartInstance.destroy();
+          }
+
+          const categoryTotals = {};
+          expenses.value.forEach(exp => {
+            categoryTotals[exp.category] = (categoryTotals[exp.category] || 0) + toTWD(exp);
+          });
+
+          const labels = Object.keys(categoryTotals);
+          const data = Object.values(categoryTotals);
+
+          chartInstance = new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+              labels: labels.length ? labels : ['尚無資料'],
+              datasets: [{
+                data: data.length ? data : [1],
+                backgroundColor: ['#6366f1', '#ec4899', '#f59e0b', '#10b981', '#06b6d4'],
+                borderWidth: 2,
+                borderColor: '#ffffff'
+              }]
+            },
+            options: {
+              responsive: true,
+              plugins: {
+                legend: { position: 'bottom' }
+              }
+            }
+          });
+        };
+
+        const switchTab = (tab) => {
+          activeTab.value = tab;
+          nextTick(() => {
+            if (tab === 'spots' && map) {
+              map.invalidateSize();
+            } else if (tab === 'budget') {
+              renderChart();
+            }
+          });
+        };
+
+        const resetAllDemoData = () => {
+          if (!confirm('確定要恢復預設的範例行程與花費資料嗎？')) return;
+          favorites.value = [1, 2, 4];
+          itinerary.value = JSON.parse(JSON.stringify(DEFAULT_ITINERARY));
+          expenses.value = JSON.parse(JSON.stringify(DEFAULT_EXPENSES));
+          exchangeRate.value = 0.024;
+          if (activeTab.value === 'budget') renderChart();
+        };
+
+        // 自動同步到 localStorage
+        watch(favorites, (val) => localStorage.setItem('sm_favorites', JSON.stringify(val)), { deep: true });
+        watch(itinerary, (val) => localStorage.setItem('sm_itinerary', JSON.stringify(val)), { deep: true });
+        watch([expenses, exchangeRate], () => {
+          localStorage.setItem('sm_expenses', JSON.stringify(expenses.value));
+          localStorage.setItem('sm_rate', String(exchangeRate.value));
+          if (activeTab.value === 'budget') renderChart();
+        }, { deep: true });
+
+        onMounted(() => {
+          initMap();
+        });
+
+        return {
+          activeTab,
+          switchTab,
+          categories,
+          selectedCategory,
+          searchQuery,
+          filteredSpots,
+          favorites,
+          isFavorite,
+          toggleFavorite,
+          spotTargetDay,
+          addSpotToItinerary,
+          focusOnMap,
+          resetMapView,
+          categoryBadgeClass,
+          selectedDay,
+          itinerary,
+          currentDayList,
+          totalItineraryCount,
+          customItem,
+          addCustomItinerary,
+          moveItem,
+          removeItineraryItem,
+          jumpToSpotMap,
+          expenses,
+          exchangeRate,
+          newExpense,
+          addExpense,
+          removeExpense,
+          toTWD,
+          totalTWD,
+          resetAllDemoData
+        };
+      }
+    }).mount('#app');
+  </script>
+</body>
+</html>
