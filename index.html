@@ -651,9 +651,9 @@
         // 初始化 Leaflet 地圖
         const initMap = () => {
           map = L.map('seoul-map').setView([37.545, 127.015], 12);
-          L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-            attribution: '&copy; OpenStreetMap &copy; CARTO'
-          }).addTo(map);
+         L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(map);
 
           spots.value.forEach(spot => {
             const marker = L.marker([spot.lat, spot.lng]).addTo(map);
